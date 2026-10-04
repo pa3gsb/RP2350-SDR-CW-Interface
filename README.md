@@ -1,4 +1,30 @@
+| Support Hardware | ![Pico2][Pico2] | ![Pico2W][Pico2W] | ![WM9860HAT][WM8960HAT] | ![ST7735-OLED][ST7735OLED] |
+| --- | --- | --- | --- | --- |
+
+| Dev Environment Used | ![VSCode][VSCode] | ![Pico SDK 2.3][Pico_SDK]|
+| --- | --- | --- |
+
+[Pico2W]: https://img.shields.io/badge/Pico2W-green "Pico2W"
+[Pico2]: https://img.shields.io/badge/Pico2-orange "Pico2"
+[WM8960HAT]: https://img.shields.io/badge/WM8960_HAT-violet "WM8960HAT"
+[ST7735OLED]: https://img.shields.io/badge/ST7735_OLED-blue "ST7735_OLED"
+[VSCode]: https://img.shields.io/badge/Visual_Studio_Code_with_Pico_extension-cyan "Visual Studio Code with Pico extension"
+[Pico_SDK]: https://img.shields.io/badge/Pico_SDK_2.3-violet "Pico SDK 2.3"
+
 # RP2350 SDR CW Interface
+
+> [!NOTE]
+> Changes in this fork of PA3GSB project:  Added an ST7735 OLED display that displays menu and decoded CW text from RX audio, paddles, straight key, and direct from Winkeyer. Also adds a new MIDI encoder output message useful for VFO tuning.   A WM8960 SPI module can be wired to a standard Pico2/Pico2W board and display in place of the Pico-PiZero and Audio/Display HAT configuration used here.
+
+> [!NOTE]
+> The GPIO pn assignments are specified in board_pins.h file.  The below text mentions pin numbers from the original project and depending on your hardware used, such as an embedded SPI OLED display, or an external touch TFT or OLED display, the wiring assignments must be customized to match your hardware.
+
+I initially compiled with Pico SDK2.3.0 on command line.  Now I edit and build completely within VS Code with the Pico extension with github sync.
+
+<img width="4032" height="2268" alt="20261003_140055" src="https://github.com/user-attachments/assets/8e47a624-9a7d-4799-993b-05255cbeab65" />
+
+
+_____________________________________________________________________________
 
 CW keyer for radios with MIDI control and USB sound-card input and output,
 running on a Waveshare RP2350-PiZero with a WM8960 Audio HAT.
@@ -138,11 +164,15 @@ the resistor. The short lead is the cathode and connects to GND.
 5. Copy `rp2350-sdr-cw-interface.uf2` to that drive.
 6. The RP2350 automatically restarts as the CW keyer.
 
-The locally built firmware is located at:
+The default VS Code build produces firmware at:
 
 ```text
-build-audio-duplex-cdc-midi/rp2350-sdr-cw-interface.uf2
+build/rp2350-sdr-cw-interface.uf2
 ```
+
+The separate `build-audio-duplex-cdc-midi` directory is only updated when
+explicitly building that configuration. Do not flash an older UF2 from that
+directory after building the default VS Code target.
 
 ## USB devices
 
@@ -194,6 +224,8 @@ set decoder off
 set decoder-frequency 300..1200
 set decoder-speed auto
 set decoder-speed 5..60
+set decoder-telemetry on|off
+set decoder-source all|rx|key|wk|off
 
 save
 reload
@@ -215,6 +247,10 @@ receive pitch must temporarily differ from the local sidetone. The command
 `set cw-frequency 780` always sets both values, independent of the link state.
 Only the sidetone portion and therefore the linked startup value is currently
 persistent when `save` is used; the off state itself is session-only.
+
+`set decoder-telemetry on|off` is not saved and on startup is off.  Turn it on to get CW decoder metrics every 500ms on the serial terminal.  This is intended for development, not useful for normal operation.
+
+If you have a LCD screen `set decoder-source all|rx|key|wk|off` selects among avaiable text sources to display on the LCD.  This can be RX audio, paddle or straight key (via CW decoder) decoded text, Winkeyer serial text, none (off), or all sources.
 
 For example:
 
@@ -347,7 +383,10 @@ wiring.
 
 ## Encoder controls
 
-At startup, all function LEDs are off and rotating the encoder has no effect.
+At startup, no local function is selected and rotating the encoder sends MIDI
+Control Change 20 jog-wheel steps on channel 10 (value 1 for increment,
+127 for decrement). Configure the receiving application for a relative
+two's-complement wheel, not an absolute slider.
 The GPIO24 and GPIO25 status LEDs immediately show the restored output routing.
 Each short press of the encoder selects the next function:
 
@@ -470,6 +509,7 @@ The firmware sends the following events on MIDI channel 10:
 | CW key-down/up | Note 17 |
 | PTT (piHPSDR mode) | Note 18 On/Off |
 | Toggle PTT mode | Note 18 On at both PTT edges |
+| Encoder with no local function selected | Control Change 20, relative value 1 (increment) / 127 (decrement) |
 | Sidetone frequency | Control Change 3 (300..1000 Hz mapped to 0..127) |
 
 The virtual MIDI PTT factory default is `off`, which is the safe setting for
@@ -483,6 +523,11 @@ DL1YCF piHPSDR can map CC3 as event **Controller**, type **Slider**, action
 Hz. Frequencies above 1000 Hz are reported as 1000 Hz because that is the
 piHPSDR action limit. Stock Thetis has no MIDI action for CW Pitch, so its CW
 Pitch must be set manually to the same value as the keyer.
+
+To enable MIDI frequency updates to a PC, uncomment this #define at top of winkey_emulator.h
+//#define SEND_MIDI_FREQUENCY  // enable to allow frequent updates to PC about current sidetone frequency value
+
+Not all programs can use this control message and having it active can make it hard to configure MIDI command assignments as the updates erase attempts to make assignments on other controls.  It is disabled by default.
 
 For a manual key-down test, send the following MIDI message:
 

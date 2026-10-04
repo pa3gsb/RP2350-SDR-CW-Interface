@@ -21,6 +21,7 @@
 
 #include "audio_i2s_test.h"
 #include "board_pins.h"
+#include "cw_text_display.h"
 #include "pico/stdlib.h"
 #include "tusb.h"
 
@@ -33,6 +34,7 @@
 #define WINKEY_MIDI_CHANNEL        10u
 #define WINKEY_MIDI_KEY_NOTE       17u
 #define WINKEY_MIDI_PTT_NOTE       18u
+#define WINKEY_MIDI_WHEEL_CC       20u
 #define WINKEY_MIDI_FREQUENCY_CC   3u
 
 #define WINKEY_BUFFER_LENGTH       128u
@@ -315,6 +317,16 @@ static void midi_send_control_change(uint8_t control, uint8_t value)
 #endif
 }
 
+void winkey_emulator_send_midi_wheel_step(int direction)
+{
+    if (direction != 0) {
+        midi_send_control_change(
+            WINKEY_MIDI_WHEEL_CC,
+            direction > 0 ? 127u : 1u
+        );
+    }
+}
+
 static uint8_t midi_frequency_value(uint16_t frequency_hz)
 {
     /* DL1YCF piHPSDR maps an absolute MIDI slider 0..127 to 300..1000 Hz. */
@@ -335,6 +347,11 @@ static bool paddle_keying_state(void)
            keyer_state == KEYER_SEND_DAH ||
            keyer_state == KEYER_START_STRAIGHT ||
            keyer_state == KEYER_SEND_STRAIGHT;
+}
+
+bool winkey_emulator_is_paddle_keying(void)
+{
+    return key_output && paddle_keying_state();
 }
 
 static void sync_sidetone_output(void)
@@ -706,10 +723,12 @@ static void keyer_task(void)
         (uint32_t)(now_ms - last_frequency_report_ms) >= 10000u) {
         old_midi_frequency = reported_frequency;
         last_frequency_report_ms = now_ms;
+        #ifdef SEND_MIDI_FREQUENCY
         midi_send_control_change(
             WINKEY_MIDI_FREQUENCY_CC,
             reported_frequency
         );
+        #endif
     }
 
     if ((effective_dit || effective_dah || manual_key) &&
@@ -799,6 +818,7 @@ static void keyer_task(void)
                     if (!ptt_output && PTT_ENABLED) {
                         ptt_on();
                     }
+                    cw_text_display_put_char(' ', true);
                     keyer_state = KEYER_SEND_CHAR_DELAY;
                 } else {
                     deadline_ms = now_ms;
@@ -806,6 +826,7 @@ static void keyer_task(void)
                         ptt_on();
                         deadline_ms = now_ms + 10u * ptt_lead_in;
                     }
+                    cw_text_display_put_char((char)morse_to_ascii(sending), true);
                     keyer_state = KEYER_SEND_CHAR_PTT;
                 }
                 break;
@@ -843,6 +864,7 @@ static void keyer_task(void)
                     case ' ':
                         sending = 1u;
                         deadline_ms = now_ms + word_pause;
+                        cw_text_display_put_char(' ', true);
                         keyer_state = KEYER_SEND_CHAR_DELAY;
                         break;
                     case '[':
@@ -870,6 +892,11 @@ static void keyer_task(void)
                                 ptt_on();
                                 deadline_ms = now_ms + 10u * ptt_lead_in;
                             }
+                            cw_text_display_put_char(
+                                (char)(value >= 'a' && value <= 'z'
+                                    ? value - ('a' - 'A')
+                                    : value),
+                                true);
                             keyer_state = KEYER_SEND_CHAR_PTT;
                         }
                         break;
